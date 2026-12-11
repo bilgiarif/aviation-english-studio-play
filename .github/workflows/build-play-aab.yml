@@ -22,12 +22,25 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Decode Release Keystore (if configured)
-        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+      - name: Accept Android SDK Licenses (if needed)
         shell: bash
         run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > "${{ runner.temp }}/release.jks"
-          echo "KEYSTORE_FILE=${{ runner.temp }}/release.jks" >> "$GITHUB_ENV"
+          if [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Decode Release Keystore (if configured)
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "${{ runner.temp }}/release.jks"
+            echo "KEYSTORE_FILE=${{ runner.temp }}/release.jks" >> "$GITHUB_ENV"
+            echo "Release keystore decoded successfully."
+          else
+            echo "KEYSTORE_BASE64 secret not set; release AAB will be unsigned."
+          fi
 
       - name: Build Test APK (Debug)
         run: gradle assembleDebug
@@ -42,11 +55,11 @@ jobs:
       - name: Upload Test APK
         uses: actions/upload-artifact@v4
         with:
-          name: AviationEnglishStudio-Test-APK
+          name: AeroPrep-Test-APK
           path: app/build/outputs/apk/debug/*.apk
 
       - name: Upload Google Play AAB
         uses: actions/upload-artifact@v4
         with:
-          name: AviationEnglishStudio-GooglePlay-AAB
+          name: AeroPrep-GooglePlay-AAB
           path: app/build/outputs/bundle/release/*.aab
