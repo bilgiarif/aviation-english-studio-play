@@ -1,0 +1,42 @@
+========================================================================
+GOOGLE PLAY CONSOLE — HAZIR MAĞAZA METİNLERİ & FORM CEVAPLARI (TR & EN)
+========================================================================
+
+[1] UYGULAMA ADI (En fazla 30 karakter — 29 karakter)
+    AeroPrep: Havacılık İngilizce
+
+[2] KISA AÇIKLAMA — TÜRKÇE (En fazla 80 karakter — 76 karakter)
+    SHGM İngilizce sınavı hazırlık soruları: çevrimdışı 80 soru deneme ve sözlük
+
+[3] KISA AÇIKLAMA — ENGLISH (En fazla 80 karakter — 78 karakter)
+    Offline SHGM aviation English prep: 80-question mocks, smart coach & glossary.
+
+[4] UZUN AÇIKLAMA — TÜRKÇE
+AeroPrep, SHGM İngilizce sınavına hazırlanan uçak bakım teknisyeni adayları, havacılık öğrencileri ve sektör profesyonelleri için geliştirilmiş %100 çevrimdışı soru bankası ve sınav hazırlık uygulamasıdır.
+
+Gerçek sınav formatına uygun hazırlık soruları, akıllı tekrar algoritması ve anlık teknik sözlük ile SHGM İngilizce sınavına eksiksiz hazırlanmanı sağlar.
+
+ÖNE ÇIKAN ÖZELLİKLER:
+• 📝 Gerçekçi 80 Soruluk Sınav Simülasyonu: SHGM İngilizce sınav düzenine uygun zaman sayacı, şık eleme, soru haritası, otomatik sınav taslağı, İlk İçgüdü analizi ve detaylı optik karne.
+• 🧭 Akıllı Tekrar & Soru Koçu: Unutmak üzere olduğun soruları, zayıf kaldığın soru tiplerini ve sık karıştırdığın şıkları analiz edip sana özel tekrar antrenmanı oluşturur.
+• 📈 Alt Konu Trend Matrisi & Hazırlık Radarı: Denemeler arası net gelişimini izle, kronik hedef altı kalan konuları tek dokunuşla hedefe yönelik testlerle onar.
+• 🗂️ Kaydırmalı Kelime Kartları & Canlı Sözlük: Sağa/sola kaydırarak havacılık teknik kelimelerini pekiştir; soru metnindeki herhangi bir İngilizce kelimeye dokunarak anında Türkçe anlamını gör ve kendi Kelime Defterine ekle.
+• 🧩 Gramer Kokpiti & Mini Oyunlar: Sınav odaklı gramer özetleri, ölçeklenebilir tablolar, Job Card boşluk doldurma, Logbook Cümle Kurma ve Eşleştirme Arenası.
+• ⚡ 3 Dakikalık Hızlı Sprint & Günün Teknik Terimi: Kısa molalarda bile soru çözme serini ve çalışma ritmini koru.
+• 🌧 Kahverengi Gürültü & 🧘 Zen Odak Modu: Deneme ve soru çözümü sırasında dikkat dağıtmadan odaklanmak için yerleşik kahverengi gürültü ve Pomodoro zamanlayıcı.
+• 🔒 %100 Çevrimdışı, Reklamsız ve Gizli: İnternet izni istemez, hesap oluşturma gerektirmez, hiçbir kişisel verini toplamaz.
+
+Bağımsız Eğitim Feragatnamesi: AeroPrep bağımsız bir eğitim ve sınav hazırlık aracıdır; SHGM (Sivil Havacılık Genel Müdürlüğü), EASA, ICAO veya herhangi bir resmi kurumla bağlantısı, iş birliği ya da resmi onayı yoktur.
+
+[5] PLAY CONSOLE FORM REHBERİ
+• Kategori: Eğitim (Education)
+• Ücret: Ücretsiz (Reklamsız / Uygulama içi satın alma yok)
+• Veri Güvenliği (Data Safety):
+  - "Uygulamanız gerekli kullanıcı veri türlerinden herhangi birini topluyor veya paylaşıyor mu?" -> HAYIR
+• Devlet Uygulaması (Government Apps):
+  - "Uygulamanız bir devlet kurumuna bağlı mı?" -> HAYIR
+• İçerik Derecelendirmesi (IARC): Tüm yaşlar (PEGI 3 / Everyone)
+• Mağaza Görselleri (AeroPrep yeni kimliğine göre güncellenecek):
+  - Uygulama Simgesi: play_icon_512x512.png (512x512 — yeni AeroPrep lacivert/kehribar simge)
+  - Özellik Grafiği:  feature_graphic_1024x500.png (1024x500 — yeni AeroPrep özellik grafiği)
+  - Gizlilik Politikası: privacy_policy.html (GitHub Pages bağlantısı)
