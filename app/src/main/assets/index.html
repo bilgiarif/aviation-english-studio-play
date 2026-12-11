@@ -15,7 +15,7 @@
   <div class="top-title" id="topTitle">AeroPrep</div>
   <button class="icon-btn" id="searchTopBtn" aria-label="Arama" title="Arama"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg></button>
   <button class="icon-btn" id="dictTopBtn" aria-label="Sözlük" title="Sözlük"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></button>
-  <button class="icon-btn" id="syncTopBtn" style="display:none;" aria-label="Eşitle" title="Eşitle">☁</button>
+  <button class="icon-btn" id="syncTopBtn" style="display:none;" aria-label="PC ile Wi-Fi Eşitle" title="PC ile Wi-Fi Eşitle">📶</button>
   <div class="lv-pill" id="lvPill">Lv 1</div>
 </div>
 
@@ -87,7 +87,7 @@ delete d._p; delete d._c; delete d._s; delete d._t;
 return d;
 }
 const APP_DATA = inflateAppData(window.APP_DATA);
-const MOBILE_VER = "5.4 (Odak, Karne & Kalite Denetçisi)";
+const MOBILE_VER = "5.5 (Wi-Fi Eşitleme & Akıllı Birleştirme)";
 const LETTERS = "ABCDE";
 const STORAGE_KEY = "aviation_english_progress_v6";
 const EXAM_DRAFT_KEY = "aviation_exam_draft_v1";
@@ -1306,14 +1306,27 @@ rows.sort((a, b) => (b.isChronic - a.isChronic) || (b.isRisk - a.isRisk) || (a.l
 return { cols, rows, passPct, chronic: rows.filter(r => r.isChronic), risk: rows.filter(r => r.isRisk) };
 }
 let syncBusy = false;
+function normalizePcUrl(raw){
+let s = String(raw || "").trim();
+if(!s) return "";
+if(!/^https?:\/\//i.test(s)) s = "http://" + s;
+s = s.replace(/\/+$/, "");
+try{
+const u = new URL(s);
+if(!u.port) u.port = "8768";
+return u.origin;
+}catch(e){
+return s;
+}
+}
 function getSyncCfg(){
 try{
 const o = JSON.parse(localStorage.getItem(SYNC_CFG_KEY) || "{}");
-return { gistId: (o.gistId || "").trim(), token: (o.token || "").trim(), auto: o.auto !== false, last: o.last || "" };
-}catch(e){ return { gistId: "", token: "", auto: true, last: "" }; }
+return { pcUrl: normalizePcUrl(o.pcUrl || ""), last: o.last || "" };
+}catch(e){ return { pcUrl: "", last: "" }; }
 }
 function setSyncCfg(cfg){
-try{ localStorage.setItem(SYNC_CFG_KEY, JSON.stringify(cfg)); }catch(e){}
+try{ localStorage.setItem(SYNC_CFG_KEY, JSON.stringify({ pcUrl: normalizePcUrl(cfg.pcUrl || ""), last: cfg.last || "" })); }catch(e){}
 updateSyncBtn();
 }
 function getSyncBase(){ try{ const r = localStorage.getItem(SYNC_BASE_KEY); return r ? JSON.parse(r) : null; }catch(e){ return null; } }
@@ -1430,50 +1443,73 @@ return out;
 }
 function updateSyncBtn(){
 const btn = document.getElementById("syncTopBtn"); if(!btn) return;
+if(typeof window.AndroidBridge !== "undefined"){ btn.style.display = "none"; return; }
 const cfg = getSyncCfg();
+btn.style.display = cfg.pcUrl ? "" : "none";
 if(syncBusy){ btn.textContent = "⏳"; btn.style.borderColor = "var(--gold)"; }
-else if(cfg.gistId && cfg.token){ btn.textContent = "☁️"; btn.style.borderColor = "var(--green)"; }
-else{ btn.textContent = "☁️"; btn.style.borderColor = "var(--border)"; }
+else if(cfg.pcUrl){ btn.textContent = "📶"; btn.style.borderColor = "var(--green)"; }
+else{ btn.textContent = "📶"; btn.style.borderColor = "var(--border)"; }
 }
-async function cloudSync(silent=false){
+async function wifiPingPc(urlRaw){
+const url = normalizePcUrl(urlRaw || getSyncCfg().pcUrl);
+if(!url) return { ok: false, error: "Önce PC Wi-Fi adresini gir (ör. http://192.168.1.15:8768)." };
+try{
+const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+const tm = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+const r = await fetch(url + "/ping?t=" + Date.now(), { cache: "no-store", signal: ctrl ? ctrl.signal : undefined });
+if(tm) clearTimeout(tm);
+if(!r.ok) return { ok: false, error: "PC yanıt vermedi (HTTP " + r.status + ")" };
+const j = await r.json();
+return j && j.ok ? j : { ok: false, error: "Geçersiz yanıt" };
+}catch(e){
+return { ok: false, error: "PC'ye ulaşılamadı. PC Studio'da 📶 penceresinin açık ve iki cihazın aynı Wi-Fi'de olduğundan emin ol." };
+}
+}
+async function wifiSync(silent=false){
 const cfg = getSyncCfg();
-if(!cfg.gistId || !cfg.token){
-if(!silent){ toast("Önce Ayarlar'dan PC bağlantı kodunu gir", "--gold"); nav("settings"); }
+if(!cfg.pcUrl){
+if(!silent){ toast("Önce Ayarlar'dan PC Wi-Fi adresini gir", "--gold"); nav("settings"); }
 return false;
 }
 if(syncBusy) return false;
 syncBusy = true; updateSyncBtn();
 const stEl = document.getElementById("syncStatus");
-if(stEl && !silent){ stEl.style.color = "var(--gold)"; stEl.textContent = "Bulutla eşitleniyor..."; }
+if(stEl && !silent){ stEl.style.color = "var(--gold)"; stEl.textContent = "PC ile Wi-Fi üzerinden eşitleniyor..."; }
 try{
-const headers = { "Authorization": "Bearer " + cfg.token, "Accept": "application/vnd.github+json" };
-const r1 = await fetch(`https://api.github.com/gists/${encodeURIComponent(cfg.gistId)}?t=${Date.now()}`, { headers, cache: "no-store" });
-if(!r1.ok) throw new Error(`HTTP ${r1.status}`);
-const gist = await r1.json();
-const fobj = gist.files && gist.files[SYNC_GIST_FILE];
-const remoteP = (fobj && fobj.content) ? JSON.parse(fobj.content) : {};
-const merged = mergeProgress3Way(P, remoteP, getSyncBase());
-const cloudObj = sanitizeForCloud(merged);
-const r2 = await fetch(`https://api.github.com/gists/${encodeURIComponent(cfg.gistId)}`, {
-method: "PATCH",
-headers: Object.assign({}, headers, { "Content-Type": "application/json" }),
-body: JSON.stringify({ files: { [SYNC_GIST_FILE]: { content: JSON.stringify(cloudObj, null, 1) } } })
+const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+const tm = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
+const r = await fetch(cfg.pcUrl + "/sync", {
+method: "POST",
+headers: { "Content-Type": "application/json" },
+body: JSON.stringify({ progress: sanitizeForCloud(P), base: getSyncBase() }),
+signal: ctrl ? ctrl.signal : undefined
 });
-if(!r2.ok) throw new Error(`Gönderme hatası: HTTP ${r2.status}`);
-P = merged; ensureCoachState(P); setSyncBase(cloudObj);
+if(tm) clearTimeout(tm);
+if(!r.ok) throw new Error("HTTP " + r.status);
+const data = await r.json();
+if(!data || !data.ok || !data.progress) throw new Error((data && data.error) || "Geçersiz sunucu yanıtı");
+const keepSettings = Object.assign({}, P.settings || {});
+const merged = mergeProgress3Way(P, data.progress, getSyncBase());
+merged.settings = Object.assign(keepSettings, data.progress.settings || {}, P.settings || {});
+P = merged; ensureCoachState(P);
+setSyncBase(sanitizeForCloud(merged));
 const nowD = new Date();
 cfg.last = fmtDateTR(nowD) + " " + pad2(nowD.getHours()) + ":" + pad2(nowD.getMinutes());
 setSyncCfg(cfg);
 applyTheme(P.settings.theme || "AeroPrep Lacivert");
 applyScales(false);
 saveProgress();
-const msg = `☁️ Eşitlendi! Lv ${P.level} • ${P.total_xp} XP • ${P.correct}/${P.answered}`;
+const msg = `📶 Eşitlendi! Lv ${P.level} • ${P.total_xp} XP • ${P.correct}/${P.answered}`;
 if(stEl){ stEl.style.color = "var(--green)"; stEl.textContent = msg + ` (${cfg.last})`; }
 if(!silent) toast(msg, "--green", "ok");
-if(["home","stats","plan","notebook","coach","radar"].includes(currentPage)) nav(currentPage);
+if(["home","stats","plan","notebook","coach","radar","settings"].includes(currentPage)) nav(currentPage);
 return true;
 }catch(err){
-const em = "Eşitleme hatası: " + (err && err.message ? err.message : err);
+const rawMsg = err && err.name === "AbortError" ? "Bağlantı zaman aşımına uğradı" : (err && err.message ? err.message : String(err));
+const hint = (rawMsg.includes("Failed to fetch") || rawMsg.includes("NetworkError"))
+? "PC'ye ulaşılamadı. PC Studio'da 📶 penceresinin açık ve aynı Wi-Fi'de olduğundan emin ol."
+: rawMsg;
+const em = "Wi-Fi eşitleme hatası: " + hint;
 if(stEl){ stEl.style.color = "var(--red)"; stEl.textContent = em; }
 if(!silent) toast(em, "--red", "bad");
 return false;
@@ -1481,6 +1517,7 @@ return false;
 syncBusy = false; updateSyncBtn();
 }
 }
+const cloudSync = wifiSync;
 function loadExamDraft(){
 try{
 const d = JSON.parse(localStorage.getItem(EXAM_DRAFT_KEY) || "null");
@@ -3326,7 +3363,6 @@ if(title.includes("Checkride") && pct >= 80) unlockAch("ride");
 unlockAch("perfect");
 }
 P.games++; saveProgress();
-if(getSyncCfg().auto && getSyncCfg().gistId) cloudSync(true);
 const finScore = isExam ? score : firstOk;
 const pct = answered ? Math.round(finScore / answered * 100) : 0;
 const died = isHard && lives <= 0;
@@ -4218,33 +4254,33 @@ ${[[0.9,"Küçük"],[1.0,"Normal"],[1.1,"Rahat"],[1.2,"Büyük"]].map(([v,l]) =>
 
     <div class="card" id="cloudSyncCard">
       <div class="between" style="margin-bottom:6px;">
-        <div class="h2" style="color:var(--green);margin:0;">☁️ PC ↔ Telefon Eşitleme</div>
-        <span class="tag" style="background:${(getSyncCfg().gistId && getSyncCfg().token) ? "var(--green)" : "var(--muted)"};">${(getSyncCfg().gistId && getSyncCfg().token) ? "Bağlı" : "Kurulmadı"}</span>
+        <div class="h2" style="color:var(--green);margin:0;">📶 PC ile Wi-Fi Eşitle</div>
+        <span class="tag" style="background:${getSyncCfg().pcUrl ? "var(--green)" : "var(--muted)"};">${getSyncCfg().pcUrl ? "Hazır" : "Adres Gir"}</span>
       </div>
-      <div class="muted xs" style="margin-bottom:8px;">
-        PC'deki <strong>pc_sync.py</strong> ile çift yönlü eşitleme yapar.${getSyncCfg().last ? `<br>Son eşitleme: <strong>${esc(getSyncCfg().last)}</strong>` : ""}
+      <div class="muted xs" style="margin-bottom:8px;line-height:1.5;">
+        Token veya hesap gerekmez. PC Studio'da <strong>📶</strong> butonuna bas, ekrandaki adresi 1 kez buraya gir; iki cihaz aynı Wi-Fi'de <strong>3-yönlü birleştirilir</strong>.${getSyncCfg().last ? `<br>Son eşitleme: <strong>${esc(getSyncCfg().last)}</strong>` : ""}
       </div>
       <div class="row" style="margin:4px 0 8px;">
-        <input class="input" style="flex:1;font-size:.78rem;" id="syncPairIn" placeholder="GIST_ID|ghp_... yapıştır">
-        <button class="btn green sm" id="btnPairApply">Bağla</button>
+        <input class="input" style="flex:1;font-size:.82rem;font-family:monospace;" id="wifiUrlIn" placeholder="http://192.168.1.15:8768" value="${esc(getSyncCfg().pcUrl)}">
+        <button class="btn sec sm" id="btnWifiPing">Test</button>
       </div>
-      <div class="grid2" style="margin-bottom:8px;">
-        <div><label class="muted xs">Gist ID</label><input class="input" id="syncGistIn" style="margin-top:3px;font-size:.78rem;" value="${esc(getSyncCfg().gistId)}"></div>
-        <div><label class="muted xs">GitHub Token</label><input class="input" type="password" id="syncTokIn" style="margin-top:3px;font-size:.78rem;" value="${esc(getSyncCfg().token)}"></div>
-      </div>
-      <label class="switch-row"><span>Otomatik eşitle</span><input type="checkbox" id="syncAutoChk" ${getSyncCfg().auto ? "checked" : ""}></label>
-      <button class="btn green full" style="margin-top:6px;" id="btnSyncNow">☁️ Şimdi Eşitle</button>
+      <button class="btn green full" style="margin-top:4px;" id="btnSyncNow">📶 Şimdi Eşitle (PC ↔ Telefon)</button>
       <div id="syncStatus" class="muted xs" style="margin-top:6px;font-weight:700;"></div>
     </div>
 
     <div class="card">
-      <div class="h2" style="margin-bottom:8px;">Yedekleme & Veri</div>
+      <div class="h2" style="margin-bottom:6px;">Yedekleme & Veri Birleştirme</div>
+      <div class="muted xs" style="margin-bottom:10px;line-height:1.45;">
+        PC'deki QR kodu kamerayla okutup indirdiğin <code>ilerleme.json</code> dosyasını <strong>🔀 Birleştir</strong> ile yüklersen eski verin ezilmez, iki cihazın XP ve soruları toplanır.
+      </div>
+      <button class="btn green full" style="margin-bottom:8px;" id="btnMergeImport">🔀 PC Yedeği ile Birleştir (Kayıpsız)</button>
       <div class="grid2">
         <button class="btn sec" id="btnExport">📤 Yedek Al</button>
-        <button class="btn sec" id="btnImport">📥 Yedek Yükle</button>
+        <button class="btn sec" id="btnImport">📥 Üzerine Yükle</button>
       </div>
       <button class="btn sec full" style="margin-top:8px;border-color:color-mix(in srgb,var(--accent) 50%,var(--border));color:var(--accent);" id="btnMobileAudit">🔍 Soru Bankasını Denetle</button>
       <input type="file" id="fileIn" accept=".json,application/json" style="display:none;">
+      <input type="file" id="fileMergeIn" accept=".json,application/json" style="display:none;">
       <button class="btn sec full" style="margin-top:10px;color:var(--red);border-color:color-mix(in srgb,var(--red) 45%,var(--border));" id="btnReset">🗑 Tüm İlerlemeyi Sıfırla</button>
     </div>
   `;
@@ -4353,25 +4389,55 @@ toast("📥 İlerleme yüklendi!", "--green", "ach"); nav("home");
 };
 r.readAsText(f);
 };
-const bpa = document.getElementById("btnPairApply");
-if(bpa) bpa.onclick = () => {
-const parts = document.getElementById("syncPairIn").value.trim().split("|");
-if(parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) return toast("Biçim: GIST_ID|TOKEN olmalı", "--red", "bad");
-const cfg = getSyncCfg(); cfg.gistId = parts[0].trim(); cfg.token = parts[1].trim(); setSyncCfg(cfg);
-document.getElementById("syncGistIn").value = cfg.gistId;
-document.getElementById("syncTokIn").value = cfg.token;
-document.getElementById("syncPairIn").value = "";
-cloudSync(false);
+const bmi = document.getElementById("btnMergeImport");
+if(bmi) bmi.onclick = () => document.getElementById("fileMergeIn").click();
+const fmi = document.getElementById("fileMergeIn");
+if(fmi) fmi.onchange = e => {
+const f = e.target.files[0]; if(!f) return;
+const r = new FileReader();
+r.onload = () => {
+try{
+const raw = JSON.parse(r.result);
+const obj = (raw && raw.progress && typeof raw.progress === "object") ? raw.progress : raw;
+if(!obj || typeof obj !== "object" || !("total_xp" in obj)) throw new Error("Geçersiz dosya");
+const keepSettings = Object.assign({}, P.settings || {});
+const merged = mergeProgress3Way(P, obj, getSyncBase());
+merged.settings = Object.assign(keepSettings, obj.settings || {}, P.settings || {});
+P = merged; ensureCoachState(P);
+setSyncBase(sanitizeForCloud(merged));
+applyTheme(P.settings.theme || "AeroPrep Lacivert"); applyScales(false); saveProgress();
+toast(`🔀 Birleştirildi! Lv ${P.level} • ${P.total_xp} XP • ${P.correct}/${P.answered}`, "--green", "ach");
+nav("home");
+}catch(err){ toast("Birleştirme başarısız: geçersiz JSON dosyası", "--red", "bad"); }
 };
-const sac = document.getElementById("syncAutoChk");
-if(sac) sac.onchange = e => { const cfg = getSyncCfg(); cfg.auto = e.target.checked; setSyncCfg(cfg); };
+r.readAsText(f);
+};
+const bwp = document.getElementById("btnWifiPing");
+if(bwp) bwp.onclick = async () => {
+const u = normalizePcUrl(document.getElementById("wifiUrlIn").value);
+if(!u) return toast("PC Wi-Fi adresini gir", "--red", "bad");
+const cfg = getSyncCfg(); cfg.pcUrl = u; setSyncCfg(cfg);
+document.getElementById("wifiUrlIn").value = u;
+const stEl = document.getElementById("syncStatus");
+if(stEl){ stEl.style.color = "var(--gold)"; stEl.textContent = "PC kontrol ediliyor..."; }
+const res = await wifiPingPc(u);
+if(res && res.ok){
+const pl = res.player || {};
+const msg = `✅ PC Bağlandı! (PC: Lv ${pl.level || 1} • ${pl.total_xp || 0} XP)`;
+if(stEl){ stEl.style.color = "var(--green)"; stEl.textContent = msg; }
+toast(msg, "--green", "ok");
+}else{
+const em = "⚠ " + ((res && res.error) || "PC'ye ulaşılamadı");
+if(stEl){ stEl.style.color = "var(--red)"; stEl.textContent = em; }
+toast(em, "--red", "bad");
+}
+};
 const bsn = document.getElementById("btnSyncNow");
 if(bsn) bsn.onclick = () => {
 const cfg = getSyncCfg();
-cfg.gistId = document.getElementById("syncGistIn").value.trim();
-cfg.token = document.getElementById("syncTokIn").value.trim();
-cfg.auto = document.getElementById("syncAutoChk").checked;
-setSyncCfg(cfg); cloudSync(false);
+cfg.pcUrl = normalizePcUrl(document.getElementById("wifiUrlIn").value);
+document.getElementById("wifiUrlIn").value = cfg.pcUrl;
+setSyncCfg(cfg); wifiSync(false);
 };
 document.getElementById("btnReset").onclick = openResetConfirmModal;
 }
@@ -4434,7 +4500,10 @@ try{ window.AndroidBridge.onAppReady(); }catch(e){}
 }, 140);
 if(typeof requestIdleCallback === "function") requestIdleCallback(ensureLexicon, { timeout: 1200 });
 else setTimeout(ensureLexicon, 350);
-setTimeout(() => { const c = getSyncCfg(); if(c.auto && c.gistId && c.token) cloudSync(true); }, 1500);
+try{
+const qp = new URLSearchParams(location.search || "").get("pc");
+if(qp){ const c = getSyncCfg(); c.pcUrl = normalizePcUrl(qp); setSyncCfg(c); }
+}catch(e){}
 </script>
 
 <script>
@@ -4628,7 +4697,7 @@ about.className = "card";
 about.innerHTML =
 '<div class="between" style="margin-bottom:6px;">' +
 '<div class="h2" style="margin:0;">ℹ️ Hakkında & Gizlilik</div>' +
-'<span class="pill">v1.0.8</span>' +
+'<span class="pill">v1.0.9</span>' +
 '</div>' +
 '<div class="muted xs" style="margin-bottom:10px;">' +
 'AeroPrep: Havacılık İngilizce • %100 çevrimdışı, reklamsız ve veri toplamayan bağımsız eğitim uygulaması. İletişim: bilgiarif@gmail.com' +
