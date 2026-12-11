@@ -87,7 +87,7 @@ delete d._p; delete d._c; delete d._s; delete d._t;
 return d;
 }
 const APP_DATA = inflateAppData(window.APP_DATA);
-const MOBILE_VER = "5.3 (Modern v5 — Tamamlandı)";
+const MOBILE_VER = "5.4 (Odak, Karne & Kalite Denetçisi)";
 const LETTERS = "ABCDE";
 const STORAGE_KEY = "aviation_english_progress_v6";
 const EXAM_DRAFT_KEY = "aviation_exam_draft_v1";
@@ -2008,6 +2008,7 @@ M.innerHTML = `
       </div>
 
       <button class="btn full" style="margin-top:14px;" id="btnStartMain">▶ Bugünkü Antrenmana Başla</button>
+      ${dueN > 0 ? `<button class="btn sec full" style="margin-top:8px;border-color:color-mix(in srgb,var(--teal) 55%,var(--border));color:var(--teal);" id="btnDueFocus">🎯 Süresi Dolanlar (${dueN} SRS)</button>` : ""}
 
       <div class="qa-grid" style="margin-top:10px;">
         <button class="qa-card" id="btnSprint">
@@ -2064,6 +2065,8 @@ M.innerHTML = `
 </div>` : ""}
   `;
 document.getElementById("btnStartMain").onclick = () => startQuiz(smartPool(20), "practice", true, "Bugünkü Antrenman");
+const bd = document.getElementById("btnDueFocus");
+if(bd) bd.onclick = () => startQuiz(smartPool(Math.min(30, dueN)), "practice", true, "🎯 Süresi Dolanlar (SRS)");
 document.getElementById("btnSprint").onclick = () => startQuiz(smartPool(5), "practice", true, "Hızlı Tur (5 Soru)");
 document.getElementById("btnWrongFocus").onclick = () => {
 const w = shuffle(P.wrong_keys.map(restoreKey).filter(Boolean));
@@ -2662,6 +2665,15 @@ ${(diag.avg_ok != null || diag.avg_wrong != null) ? `<div class="muted xs">⏱ O
         ${sp.fast && (sp.fast[1] || sp.mid[1] || sp.slow[1]) ? `<div class="muted xs" style="margin-top:6px;">
 ⚡ Hızlı: ${sp.fast[0]}/${sp.fast[1]} • ✅ Dengeli: ${sp.mid[0]}/${sp.mid[1]} • 🐢 Yavaş: ${sp.slow[0]}/${sp.slow[1]}
 </div>` : ""}
+        ${(() => {
+          const slowN = wrongItems.filter(w => !BLANK_TAGS.has(w.chosen) && (w.sec || 0) > SLOW_Q_SEC).length;
+          const r2wN = wrongItems.filter(w => w.first_ok).length;
+          if(!slowN && !r2wN) return "";
+          return `<div class="row" style="margin-top:10px;gap:6px;flex-wrap:wrap;">
+${slowN ? `<button class="chip" id="btnDrillSlow" style="border-color:var(--orange);color:var(--orange);">⏳ En Yavaş Yanlışlar (${Math.min(5, slowN)})</button>` : ""}
+${r2wN ? `<button class="chip" id="btnDrillR2W" style="border-color:var(--violet);color:var(--violet);">🔄 İlk İçgüdü Tekrarı (${r2wN})</button>` : ""}
+</div>`;
+        })()}
       </div>`;
 }
 if(examType && Object.keys(examType).length){
@@ -2720,6 +2732,17 @@ ${wrongItems.some(w => w.marked) ? `<button class="chip" data-wf="marked">📌 �
 <div id="wListHost"></div>
 ` : `<div class="card" style="text-align:center;color:var(--green);font-weight:800;">🎉 Hiç yanlışın veya boşun yok!</div>`}
   `;
+const bSlow = document.getElementById("btnDrillSlow");
+if(bSlow) bSlow.onclick = () => {
+const pool = wrongItems.filter(w => !BLANK_TAGS.has(w.chosen) && (w.sec || 0) > SLOW_Q_SEC)
+.sort((a, b) => (b.sec || 0) - (a.sec || 0)).slice(0, 5).map(w => w.q).filter(Boolean);
+if(pool.length) startQuiz(pool, "practice", true, "⏳ En Yavaş Sorular Tekrarı");
+};
+const bR2W = document.getElementById("btnDrillR2W");
+if(bR2W) bR2W.onclick = () => {
+const pool = wrongItems.filter(w => w.first_ok).map(w => w.q).filter(Boolean);
+if(pool.length) startQuiz(pool, "practice", true, "🔄 İlk İçgüdü Tekrarı");
+};
 function drawWrongCards(){
 const host = document.getElementById("wListHost"); if(!host) return;
 let list = wrongItems.filter(w => {
@@ -4220,11 +4243,55 @@ ${[[0.9,"Küçük"],[1.0,"Normal"],[1.1,"Rahat"],[1.2,"Büyük"]].map(([v,l]) =>
         <button class="btn sec" id="btnExport">📤 Yedek Al</button>
         <button class="btn sec" id="btnImport">📥 Yedek Yükle</button>
       </div>
+      <button class="btn sec full" style="margin-top:8px;border-color:color-mix(in srgb,var(--accent) 50%,var(--border));color:var(--accent);" id="btnMobileAudit">🔍 Soru Bankasını Denetle</button>
       <input type="file" id="fileIn" accept=".json,application/json" style="display:none;">
       <button class="btn sec full" style="margin-top:10px;color:var(--red);border-color:color-mix(in srgb,var(--red) 45%,var(--border));" id="btnReset">🗑 Tüm İlerlemeyi Sıfırla</button>
     </div>
   `;
 document.getElementById("btnToggleTheme").onclick = () => { setThemeOpen = !setThemeOpen; sfx("click"); window.renderSettings(M); };
+const bAud = document.getElementById("btnMobileAudit");
+if(bAud) bAud.onclick = () => {
+const qs = APP_DATA.questions || [];
+const seen = new Set();
+let dupS = 0, dupO = 0, badA = 0, fewO = 0, noE = 0;
+const issues = [];
+const add = (kind, cat, prev, det) => { if(issues.length < 40) issues.push({kind, cat: cat || "—", prev: (prev || "").slice(0, 95), det}); };
+for(const q of qs){
+const qt = String(q.question || "").trim(), ctx = String(q.context || "").trim();
+const opts = (q.options || []).map(o => String(o || "").trim());
+const ans = String(q.correct || "").trim(), exp = String(q.explanation || "").trim();
+const nk = (ctx + " || " + qt).toLowerCase().replace(/\s+/g, " ").trim();
+if(seen.has(nk)){ dupS++; add("Mükerrer Soru", q.category, qt, "Aynı soru kökü birden fazla kez geçiyor"); } else seen.add(nk);
+if(opts.length < 4 || opts.some(o => !o)){ fewO++; add("Eksik Şık", q.category, qt, "Şık sayısı: " + opts.length); }
+const lo = opts.filter(Boolean).map(o => o.toLowerCase());
+if(lo.length !== new Set(lo).size){ dupO++; add("Mükerrer Şık", q.category, qt, "Aynı soruda benzer şıklar var"); }
+if(!ans || !opts.includes(ans)){ badA++; add("Cevap Uyumsuz", q.category, qt, "Doğru cevap şıklarda yok"); }
+if(!exp){ noE++; if(noE <= 10) add("Açıklama Eksik", q.category, qt, "Çözüm açıklaması boş"); }
+}
+const tot = qs.length;
+const pen = (badA + fewO + dupO) * 3 + dupS * 1.5 + noE * 0.15;
+const sc = Math.max(0, Math.min(100, Math.round(100 - (pen / Math.max(tot, 1)) * 100)));
+const col = sc >= 95 ? "var(--green)" : sc >= 80 ? "var(--gold)" : "var(--red)";
+const root = document.getElementById("modalRoot");
+root.innerHTML = `<div class="modal-bg" id="audBg"><div class="modal">
+      <div class="between" style="margin-bottom:10px;"><div class="h2" style="margin:0;">🔍 Soru Kalite Denetçisi</div><button class="icon-btn" id="audClose">✕</button></div>
+      <div class="kpi-strip" style="margin-bottom:10px;">
+        <div class="kpi-cell"><div class="kpi-lbl">Skor</div><div class="kpi-val" style="color:${col};">%${sc}</div></div>
+        <div class="kpi-cell"><div class="kpi-lbl">Soru</div><div class="kpi-val">${tot}</div></div>
+        <div class="kpi-cell"><div class="kpi-lbl">Terim</div><div class="kpi-val">${(APP_DATA.words || []).length}</div></div>
+      </div>
+      <div class="row" style="gap:5px;margin-bottom:10px;">
+        <span class="chip">Cevap Uyumsuz: ${badA}</span>
+        <span class="chip">Eksik Şık: ${fewO}</span>
+        <span class="chip">Mükerrer Şık: ${dupO}</span>
+        <span class="chip">Mükerrer Soru: ${dupS}</span>
+        <span class="chip">Açıklama Yok: ${noE}</span>
+      </div>
+      ${issues.length ? `<div style="max-height:42vh;overflow-y:auto;border:1px solid var(--border);border-radius:12px;">${issues.map(it => `<div style="padding:8px 10px;border-bottom:1px solid var(--border);font-size:.8rem;"><span class="pill" style="font-size:.7rem;">${esc(it.kind)}</span> <span class="muted xs">${esc(it.cat)}</span><div style="margin-top:3px;font-weight:700;">${esc(it.prev)}</div><div class="muted xs">${esc(it.det)}</div></div>`).join("")}</div>` : `<div class="card" style="text-align:center;color:var(--green);font-weight:800;">✅ Soru bankasında kritik sorun bulunamadı!</div>`}
+    </div></div>`;
+document.getElementById("audClose").onclick = () => root.innerHTML = "";
+document.getElementById("audBg").onclick = e => { if(e.target.id === "audBg") root.innerHTML = ""; };
+};
 document.getElementById("btnToggleAudio").onclick = () => { setAudioOpen = !setAudioOpen; sfx("click"); window.renderSettings(M); };
 if(setThemeOpen){
 M.querySelectorAll("[data-thm]").forEach(b => b.onclick = () => {
@@ -4561,7 +4628,7 @@ about.className = "card";
 about.innerHTML =
 '<div class="between" style="margin-bottom:6px;">' +
 '<div class="h2" style="margin:0;">ℹ️ Hakkında & Gizlilik</div>' +
-'<span class="pill">v1.0.6</span>' +
+'<span class="pill">v1.0.7</span>' +
 '</div>' +
 '<div class="muted xs" style="margin-bottom:10px;">' +
 'AeroPrep: Havacılık İngilizce • %100 çevrimdışı, reklamsız ve veri toplamayan bağımsız eğitim uygulaması. İletişim: bilgiarif@gmail.com' +

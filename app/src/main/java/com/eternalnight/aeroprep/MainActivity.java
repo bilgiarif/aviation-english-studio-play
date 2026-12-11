@@ -189,7 +189,7 @@ public class MainActivity extends Activity {
         overlay.addView(centerBox);
 
         TextView foot = new TextView(this);
-        foot.setText("Çevrimdışı Eğitim Kokpiti • v1.0.6");
+        foot.setText("Çevrimdışı Eğitim Kokpiti • v1.0.7");
         foot.setTextColor(Color.parseColor("#6E88A8"));
         foot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         foot.setGravity(Gravity.CENTER);
