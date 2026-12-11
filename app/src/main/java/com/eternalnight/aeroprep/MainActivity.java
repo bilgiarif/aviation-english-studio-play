@@ -1,6 +1,8 @@
 package com.eternalnight.aeroprep;
 
 import android.Manifest;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlarmManager;
 import android.app.PendingIntent;
@@ -8,16 +10,23 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.speech.tts.TextToSpeech;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -27,12 +36,15 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import org.json.JSONObject;
+import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.BufferedInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -42,56 +54,210 @@ import java.util.Locale;
 public class MainActivity extends Activity {
     private static final int FILE_REQ = 1001;
     private static final int NOTIF_PERM_REQ = 1002;
+    private static final long MIN_SPLASH_MS = 1150L;
     private static final String VIRTUAL_HOST = "appassets.aviationstudio.local";
     private static final String START_URL = "https://" + VIRTUAL_HOST + "/index.html";
 
     private FrameLayout rootLayout;
+    private FrameLayout webContainer;
+    private FrameLayout splashOverlay;
+    private ObjectAnimator ringPulseX;
+    private ObjectAnimator ringPulseY;
+    private ObjectAnimator ringPulseA;
     private WebView web;
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private boolean ttsInitStarted = false;
     private String pendingSpeakText = null;
+    private long launchStartedAt = 0L;
+    private boolean revealScheduled = false;
     private boolean webShown = false;
     private ValueCallback<Uri[]> fileCallback;
     private OnBackInvokedCallback backCallback;
     private int pendingRemHour = 21;
     private int pendingRemMin = 0;
 
+    private int dp(float v) {
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()));
+    }
+
     private File getNativeProgressFile() {
         return new File(getFilesDir(), "ilerleme_native.json");
+    }
+
+    private void applySystemBarAppearance(int col, boolean isLight) {
+        if (rootLayout != null) rootLayout.setBackgroundColor(col);
+        if (Build.VERSION.SDK_INT < 35) {
+            getWindow().setStatusBarColor(col);
+            getWindow().setNavigationBarColor(col);
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController ctrl = getWindow().getInsetsController();
+            if (ctrl != null) {
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                ctrl.setSystemBarsAppearance(isLight ? mask : 0, mask);
+            }
+        }
+    }
+
+    private FrameLayout buildSplashOverlay() {
+        FrameLayout overlay = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.parseColor("#0D1F37"), Color.parseColor("#081426"), Color.parseColor("#06101E")}
+        );
+        overlay.setBackground(bg);
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+
+        LinearLayout centerBox = new LinearLayout(this);
+        centerBox.setOrientation(LinearLayout.VERTICAL);
+        centerBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        centerBox.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        FrameLayout badgeHost = new FrameLayout(this);
+        int hostSize = dp(156);
+        LinearLayout.LayoutParams hostLp = new LinearLayout.LayoutParams(hostSize, hostSize);
+        hostLp.bottomMargin = dp(20);
+        badgeHost.setLayoutParams(hostLp);
+
+        View outerRing = new View(this);
+        GradientDrawable ringDr = new GradientDrawable();
+        ringDr.setShape(GradientDrawable.OVAL);
+        ringDr.setColor(Color.parseColor("#16FFB000"));
+        ringDr.setStroke(dp(1.5f), Color.parseColor("#66FFB000"));
+        outerRing.setBackground(ringDr);
+        int ringSize = dp(144);
+        outerRing.setLayoutParams(new FrameLayout.LayoutParams(ringSize, ringSize, Gravity.CENTER));
+        badgeHost.addView(outerRing);
+
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.splash_logo);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int logoSize = dp(108);
+        logo.setLayoutParams(new FrameLayout.LayoutParams(logoSize, logoSize, Gravity.CENTER));
+        badgeHost.addView(logo);
+
+        centerBox.addView(badgeHost);
+
+        TextView title = new TextView(this);
+        title.setText("AeroPrep");
+        title.setTextColor(Color.parseColor("#F8FAFC"));
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setLetterSpacing(0.03f);
+        title.setGravity(Gravity.CENTER);
+        centerBox.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText("SHGM HAVACILIK İNGİLİZCESİ");
+        sub.setTextColor(Color.parseColor("#FFB000"));
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        sub.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        sub.setLetterSpacing(0.14f);
+        sub.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subLp.topMargin = dp(6);
+        subLp.bottomMargin = dp(28);
+        sub.setLayoutParams(subLp);
+        centerBox.addView(sub);
+
+        FrameLayout track = new FrameLayout(this);
+        int trackW = dp(148);
+        int trackH = dp(4);
+        GradientDrawable trackDr = new GradientDrawable();
+        trackDr.setColor(Color.parseColor("#1D385C"));
+        trackDr.setCornerRadius(dp(4));
+        track.setBackground(trackDr);
+        track.setLayoutParams(new LinearLayout.LayoutParams(trackW, trackH));
+
+        View bar = new View(this);
+        GradientDrawable barDr = new GradientDrawable();
+        barDr.setColor(Color.parseColor("#FFB000"));
+        barDr.setCornerRadius(dp(4));
+        bar.setBackground(barDr);
+        bar.setLayoutParams(new FrameLayout.LayoutParams(trackW, trackH));
+        bar.setPivotX(0f);
+        bar.setScaleX(0.08f);
+        track.addView(bar);
+        centerBox.addView(track);
+
+        overlay.addView(centerBox);
+
+        TextView foot = new TextView(this);
+        foot.setText("Çevrimdışı Eğitim Kokpiti • v1.0.6");
+        foot.setTextColor(Color.parseColor("#6E88A8"));
+        foot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        foot.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams footLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        footLp.bottomMargin = dp(44);
+        foot.setLayoutParams(footLp);
+        overlay.addView(foot);
+
+        centerBox.setAlpha(0f);
+        centerBox.setTranslationY(dp(12));
+        centerBox.animate().alpha(1f).translationY(0f).setDuration(380)
+                .setInterpolator(new DecelerateInterpolator()).start();
+
+        bar.animate().scaleX(1f).setDuration(MIN_SPLASH_MS - 120)
+                .setInterpolator(new DecelerateInterpolator()).start();
+
+        ringPulseX = ObjectAnimator.ofFloat(outerRing, "scaleX", 0.94f, 1.07f);
+        ringPulseX.setDuration(1100);
+        ringPulseX.setRepeatCount(ValueAnimator.INFINITE);
+        ringPulseX.setRepeatMode(ValueAnimator.REVERSE);
+        ringPulseX.start();
+
+        ringPulseY = ObjectAnimator.ofFloat(outerRing, "scaleY", 0.94f, 1.07f);
+        ringPulseY.setDuration(1100);
+        ringPulseY.setRepeatCount(ValueAnimator.INFINITE);
+        ringPulseY.setRepeatMode(ValueAnimator.REVERSE);
+        ringPulseY.start();
+
+        ringPulseA = ObjectAnimator.ofFloat(outerRing, "alpha", 0.55f, 1f);
+        ringPulseA.setDuration(1100);
+        ringPulseA.setRepeatCount(ValueAnimator.INFINITE);
+        ringPulseA.setRepeatMode(ValueAnimator.REVERSE);
+        ringPulseA.start();
+
+        return overlay;
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        launchStartedAt = SystemClock.uptimeMillis();
 
         int bgCol = Color.parseColor("#0D1F37");
-        getWindow().getDecorView().setBackgroundColor(bgCol);
-        if (Build.VERSION.SDK_INT < 35) {
-            getWindow().setStatusBarColor(bgCol);
-            getWindow().setNavigationBarColor(bgCol);
-        }
-
-        // TextToSpeech açılışı geciktirmemek için ilk çizim sonrası tembel başlatılır
 
         rootLayout = new FrameLayout(this);
         rootLayout.setBackgroundColor(bgCol);
+
+        webContainer = new FrameLayout(this);
+        webContainer.setBackgroundColor(Color.parseColor("#091526"));
         rootLayout.setOnApplyWindowInsetsListener((View v, WindowInsets insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
                 int mask = WindowInsets.Type.systemBars()
                         | WindowInsets.Type.displayCutout()
                         | WindowInsets.Type.ime();
                 Insets sys = insets.getInsets(mask);
-                v.setPadding(sys.left, sys.top, sys.right, sys.bottom);
+                webContainer.setPadding(sys.left, sys.top, sys.right, sys.bottom);
+                return WindowInsets.CONSUMED;
             } else {
-                v.setPadding(
+                webContainer.setPadding(
                         insets.getSystemWindowInsetLeft(),
                         insets.getSystemWindowInsetTop(),
                         insets.getSystemWindowInsetRight(),
                         insets.getSystemWindowInsetBottom()
                 );
+                return insets.consumeSystemWindowInsets();
             }
-            return insets;
         });
 
         web = new WebView(this);
@@ -128,7 +294,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                revealWeb();
+                markAppReady();
             }
 
             @Override
@@ -167,15 +333,27 @@ public class MainActivity extends Activity {
         });
 
         web.addJavascriptInterface(new Bridge(), "AndroidBridge");
-        rootLayout.addView(web, new FrameLayout.LayoutParams(
+        webContainer.addView(web, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
         ));
+        rootLayout.addView(webContainer, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+
+        splashOverlay = buildSplashOverlay();
+        rootLayout.addView(splashOverlay, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+
         setContentView(rootLayout);
+        applySystemBarAppearance(bgCol, false);
         rootLayout.requestApplyInsets();
 
-        // Emniyet: WebView her durumda en geç 900ms içinde görünür olur
-        web.postDelayed(this::revealWeb, 900);
+        // Emniyet: WebView her durumda en geç 2200ms içinde görünür olur
+        rootLayout.postDelayed(this::markAppReady, 2200);
 
         if (Build.VERSION.SDK_INT >= 33) {
             backCallback = this::dispatchWebBack;
@@ -206,12 +384,48 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
-    private void revealWeb() {
+    private void markAppReady() {
+        runOnUiThread(() -> {
+            if (webShown || revealScheduled) return;
+            revealScheduled = true;
+            long elapsed = SystemClock.uptimeMillis() - launchStartedAt;
+            long wait = Math.max(0L, MIN_SPLASH_MS - elapsed);
+            if (wait > 0L && rootLayout != null) {
+                rootLayout.postDelayed(this::performReveal, wait);
+            } else {
+                performReveal();
+            }
+        });
+    }
+
+    private void stopSplashAnims() {
+        if (ringPulseX != null) { ringPulseX.cancel(); ringPulseX = null; }
+        if (ringPulseY != null) { ringPulseY.cancel(); ringPulseY = null; }
+        if (ringPulseA != null) { ringPulseA.cancel(); ringPulseA = null; }
+    }
+
+    private void performReveal() {
         runOnUiThread(() -> {
             if (webShown || web == null) return;
             webShown = true;
-            web.animate().alpha(1f).setDuration(110).start();
-            web.postDelayed(this::initTtsLazy, 650);
+            web.animate().alpha(1f).setDuration(260)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+            if (splashOverlay != null) {
+                final View ov = splashOverlay;
+                splashOverlay = null;
+                ov.animate().alpha(0f).scaleX(1.04f).scaleY(1.04f).setDuration(280)
+                        .setInterpolator(new DecelerateInterpolator())
+                        .withEndAction(() -> {
+                            stopSplashAnims();
+                            if (rootLayout != null) rootLayout.removeView(ov);
+                            if (web != null) {
+                                web.evaluateJavascript("window.__onSplashHidden && window.__onSplashHidden()", null);
+                            }
+                        }).start();
+            } else {
+                web.evaluateJavascript("window.__onSplashHidden && window.__onSplashHidden()", null);
+            }
+            web.postDelayed(this::initTtsLazy, 600);
         });
     }
 
@@ -279,7 +493,7 @@ public class MainActivity extends Activity {
     private class Bridge {
         @JavascriptInterface
         public void onAppReady() {
-            revealWeb();
+            markAppReady();
         }
 
         @JavascriptInterface
@@ -287,20 +501,7 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 try {
                     int col = Color.parseColor(hexColor);
-                    if (rootLayout != null) rootLayout.setBackgroundColor(col);
-                    getWindow().getDecorView().setBackgroundColor(col);
-                    if (Build.VERSION.SDK_INT < 35) {
-                        getWindow().setStatusBarColor(col);
-                        getWindow().setNavigationBarColor(col);
-                    }
-                    if (Build.VERSION.SDK_INT >= 30) {
-                        WindowInsetsController ctrl = getWindow().getInsetsController();
-                        if (ctrl != null) {
-                            int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                            ctrl.setSystemBarsAppearance(isLight ? mask : 0, mask);
-                        }
-                    }
+                    applySystemBarAppearance(col, isLight);
                 } catch (Exception ignored) {}
             });
         }
@@ -439,6 +640,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        stopSplashAnims();
         if (Build.VERSION.SDK_INT >= 33 && backCallback != null) {
             try {
                 getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
