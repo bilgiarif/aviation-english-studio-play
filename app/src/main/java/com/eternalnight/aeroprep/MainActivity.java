@@ -32,6 +32,7 @@ import android.window.OnBackInvokedDispatcher;
 import org.json.JSONObject;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.BufferedInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -48,6 +49,8 @@ public class MainActivity extends Activity {
     private WebView web;
     private TextToSpeech tts;
     private boolean ttsReady = false;
+    private boolean ttsInitStarted = false;
+    private String pendingSpeakText = null;
     private boolean webShown = false;
     private ValueCallback<Uri[]> fileCallback;
     private OnBackInvokedCallback backCallback;
@@ -62,20 +65,14 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        int bgCol = Color.parseColor("#14110C");
+        int bgCol = Color.parseColor("#0D1F37");
         getWindow().getDecorView().setBackgroundColor(bgCol);
         if (Build.VERSION.SDK_INT < 35) {
             getWindow().setStatusBarColor(bgCol);
             getWindow().setNavigationBarColor(bgCol);
         }
 
-        tts = new TextToSpeech(this, status -> {
-            if (status == TextToSpeech.SUCCESS) {
-                tts.setLanguage(Locale.US);
-                tts.setSpeechRate(0.92f);
-                ttsReady = true;
-            }
-        });
+        // TextToSpeech açılışı geciktirmemek için ilk çizim sonrası tembel başlatılır
 
         rootLayout = new FrameLayout(this);
         rootLayout.setBackgroundColor(bgCol);
@@ -98,7 +95,7 @@ public class MainActivity extends Activity {
         });
 
         web = new WebView(this);
-        web.setBackgroundColor(Color.parseColor("#0C0B09"));
+        web.setBackgroundColor(Color.parseColor("#091526"));
         web.setAlpha(0f);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -117,11 +114,11 @@ public class MainActivity extends Activity {
                     String path = uri.getPath();
                     try {
                         if (path == null || path.isEmpty() || "/".equals(path) || "/index.html".equals(path)) {
-                            InputStream is = getAssets().open("index.html");
+                            InputStream is = new BufferedInputStream(getAssets().open("index.html"), 65536);
                             return new WebResourceResponse("text/html", "UTF-8", is);
                         }
                         if ("/app_data.js".equals(path)) {
-                            InputStream is = getAssets().open("app_data.js");
+                            InputStream is = new BufferedInputStream(getAssets().open("app_data.js"), 65536);
                             return new WebResourceResponse("application/javascript", "UTF-8", is);
                         }
                     } catch (Exception ignored) {}
@@ -190,11 +187,31 @@ public class MainActivity extends Activity {
         web.loadUrl(START_URL);
     }
 
+    private void initTtsLazy() {
+        if (ttsInitStarted) return;
+        ttsInitStarted = true;
+        try {
+            tts = new TextToSpeech(getApplicationContext(), status -> {
+                if (status == TextToSpeech.SUCCESS && tts != null) {
+                    tts.setLanguage(Locale.US);
+                    tts.setSpeechRate(0.92f);
+                    ttsReady = true;
+                    String queued = pendingSpeakText;
+                    pendingSpeakText = null;
+                    if (queued != null && !queued.isEmpty()) {
+                        tts.speak(queued, TextToSpeech.QUEUE_FLUSH, null, "utt");
+                    }
+                }
+            });
+        } catch (Exception ignored) {}
+    }
+
     private void revealWeb() {
         runOnUiThread(() -> {
             if (webShown || web == null) return;
             webShown = true;
-            web.animate().alpha(1f).setDuration(180).start();
+            web.animate().alpha(1f).setDuration(110).start();
+            web.postDelayed(this::initTtsLazy, 650);
         });
     }
 
@@ -305,8 +322,12 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void speak(String text) {
+            if (text == null || text.isEmpty()) return;
             if (ttsReady && tts != null) {
                 tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "utt");
+            } else {
+                pendingSpeakText = text;
+                runOnUiThread(MainActivity.this::initTtsLazy);
             }
         }
 
@@ -364,7 +385,7 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 Intent send = new Intent(Intent.ACTION_SEND);
                 send.setType("text/plain");
-                send.putExtra(Intent.EXTRA_SUBJECT, "aviation_studio_yedek.json");
+                send.putExtra(Intent.EXTRA_SUBJECT, "aeroprep_yedek.json");
                 send.putExtra(Intent.EXTRA_TEXT, jsonText);
                 startActivity(Intent.createChooser(send, "İlerleme yedeğini paylaş / kaydet"));
             });
@@ -404,6 +425,16 @@ public class MainActivity extends Activity {
             fileCallback = null;
         }
         super.onActivityResult(reqCode, resCode, data);
+    }
+
+    @Override
+    protected void onPause() {
+        if (web != null) {
+            try {
+                web.evaluateJavascript("window.__saveActiveExamDraft && window.__saveActiveExamDraft()", null);
+            } catch (Exception ignored) {}
+        }
+        super.onPause();
     }
 
     @Override

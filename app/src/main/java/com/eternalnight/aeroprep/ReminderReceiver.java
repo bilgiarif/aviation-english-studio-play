@@ -24,7 +24,7 @@ public class ReminderReceiver extends BroadcastReceiver {
                     "Günlük Çalışma Hatırlatıcısı",
                     NotificationManager.IMPORTANCE_DEFAULT
             );
-            ch.setDescription("Günlük Aviation English çalışma serini koruman için çevrimdışı hatırlatma.");
+            ch.setDescription("Günlük AeroPrep çalışma serini koruman için çevrimdışı hatırlatma.");
             nm.createNotificationChannel(ch);
         }
 
